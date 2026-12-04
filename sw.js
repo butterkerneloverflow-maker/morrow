@@ -1,6 +1,6 @@
 // App shell cache: opens instantly (and offline) from cache, then refreshes files in the background.
 // Bump VERSION when you want every device to drop the old cache right away.
-const VERSION = "morrow-v1";
+const VERSION = "morrow-v2";
 const ASSETS = ["./", "index.html", "config.js", "vendor/supabase.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
