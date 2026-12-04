@@ -669,7 +669,8 @@ button, label, .day { touch-action: manipulation; }
       else if (synced.cats === null) persist();
       if (changed) rerenderData();
       setSyncNote(okNote());
-      if (first && !state.events.length && !state.tasks.length) toast("메뉴(☰)에서 기존 기록을 가져올 수 있어요");
+      if (lsGet(PENDING_IMPORT)) runPendingImport();
+      else if (first && !state.events.length && !state.tasks.length) toast("메뉴(☰)에서 기존 기록을 가져올 수 있어요");
     } catch (e) {
       setSyncNote("동기화 서버에 연결하지 못했어요. 이 기기의 기록을 보여주고 있어요.");
     } finally { pulling = false; }
@@ -789,6 +790,7 @@ button, label, .day { touch-action: manipulation; }
       mode = "local";
       setSyncNote("동기화가 아직 설정되지 않아 이 기기에만 저장돼요.");
       if (dirty) { dirty = false; persist(); }
+      runPendingImport();
       return;
     }
     await new Promise((res) => {
@@ -814,16 +816,11 @@ button, label, .day { touch-action: manipulation; }
 
   /* Import a backup file (exported from the old Claude artifact or another device) */
   $("importBtn").addEventListener("click", () => $("importFile").click());
-  $("importFile").addEventListener("change", async (e) => {
-    const f = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (!f) return;
-    let d;
-    try { d = JSON.parse(await f.text()); } catch (x) { toast("파일을 읽지 못했어요. morrow 백업 파일(.json)인지 확인해 주세요."); return; }
+  function importData(d) {
     const evs = Array.isArray(d.events) ? d.events.filter((x) => x && x.id != null && x.start && x.end) : [];
     const tks = Array.isArray(d.tasks) ? d.tasks.filter((x) => x && x.id != null && x.date) : [];
     const cts = Array.isArray(d.cats) ? d.cats.filter((x) => x && x.id && x.name && x.color) : [];
-    if (!evs.length && !tks.length && !cts.length) { toast("가져올 기록이 없는 파일이에요."); return; }
+    if (!evs.length && !tks.length && !cts.length) { toast("가져올 기록이 없어요."); return false; }
     const evMap = new Map(state.events.map((x) => [String(x.id), x]));
     evs.forEach((x) => evMap.set(String(x.id), { ...x }));
     const tkMap = new Map(state.tasks.map((x) => [String(x.id), x]));
@@ -833,7 +830,38 @@ button, label, .day { touch-action: manipulation; }
     cts.forEach((c) => { const i = CATS.findIndex((x) => x.id === c.id); if (i > -1) CATS[i] = { ...c }; else CATS.push({ ...c }); });
     persist(); closeDrawer(); rerenderData();
     toast(`일정 ${evs.length}개, 할 일 ${tks.length}개를 가져왔어요`);
+    return true;
+  }
+  $("importFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    let d;
+    try { d = JSON.parse(await f.text()); } catch (x) { toast("파일을 읽지 못했어요. morrow 백업 파일(.json)인지 확인해 주세요."); return; }
+    importData(d);
   });
+
+  /* One-time import link: #import=<base64url JSON>. The data lives only in the link (the hash is never sent
+     to the server); it is held until the account has loaded, then merged once and removed. */
+  const PENDING_IMPORT = "morrow-pending-import-v1";
+  (function readImportLink() {
+    const m = location.hash.match(/^#import=([A-Za-z0-9_-]+)$/);
+    if (!m) return;
+    try {
+      const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+      const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
+      const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+      lsSet(PENDING_IMPORT, d);
+    } catch (x) { toast("가져오기 링크가 잘렸거나 손상됐어요. 링크 전체를 다시 열어 주세요."); }
+    history.replaceState(null, "", location.pathname + location.search);
+  })();
+  function runPendingImport() {
+    const d = lsGet(PENDING_IMPORT);
+    if (!d) return;
+    if (mode === "sb" && !(userId && ready)) return;
+    lsDel(PENDING_IMPORT);
+    importData(d);
+  }
 
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
