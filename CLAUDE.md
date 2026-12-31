@@ -7,6 +7,8 @@ Personal calendar PWA for one user (Korean UI, 존댓말 copy). Static files ser
 - Script sections, in order: constants & tag colours (`CATS`, `applyCatStyles` writes `.c-<tagId>{--bc:…}`), Korean public holidays (`FIXED` + `EXTRA[year]` — **add the next year's lunar holidays / 대체공휴일 each year**), `state`, storage/sync, month grid (`weeksOf`, `layoutBars` lays out multi-day bars in lanes), day sheet (`renderDetail` → events, tasks with subtasks, drag-reorder by `.grip`), drawer (tag manager), editor (event / task mode), swipe handling, `startSync()` at the end.
 - `persist()` is the single hook after any data mutation: it diffs `state.events` / `state.tasks` / `CATS` against `synced` and queues changed rows.
 
+- Korean IME: `renderDetail()` is held while a composition is in progress (`composing`), and Enter during composition is queued until `compositionend`. Clear an input's value before re-rendering, because `renderDetail()` restores the focused input's value.
+
 ## Data model (Supabase table `items`, see supabase/schema.sql)
 One row per thing, keyed `(user_id, kind, id)`; `data` is the JSON body.
 - `kind = 'event'`: `{id, title, start, end (YYYY-MM-DD), allDay, st, et (HH:MM or ""), cat, memo}`

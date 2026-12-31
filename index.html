@@ -979,8 +979,21 @@ button, label, .day { touch-action: manipulation; }
     const sub = [multi ? fmtRange(e) : "", e.memo, cat].filter(Boolean).map(esc).join(" · ");
     return `<button type="button" class="ev-row c-${e.cat}" data-id="${e.id}"><span class="when">${when}</span><span class="stripe"></span><span class="txt"><strong>${esc(e.title)}</strong><span>${sub}</span></span></button>`;
   }
+  /* Korean (IME) input: never rebuild the list while a syllable is still being composed — that splits it
+     into loose jamo. Hold the redraw (and any Enter) until the composition ends. */
+  let composing = false, detailHeld = false, submitHeld = null;
+  document.addEventListener("compositionstart", () => { composing = true; }, true);
+  document.addEventListener("compositionend", () => {
+    composing = false;
+    setTimeout(() => {
+      if (submitHeld) { const f = submitHeld; submitHeld = null; submitForm(f); }
+      else if (detailHeld) { detailHeld = false; renderDetail(); }
+    }, 0);
+  }, true);
   function renderDetail() {
     const a = document.activeElement, fid = a && (a.id === "taskInput" || a.id === "subInput") ? a.id : null, fval = fid ? a.value : "";
+    if (fid && composing) { detailHeld = true; return; }
+    detailHeld = false;
     renderDetailRaw();
     if (fid) { const el = $(fid); if (el) { el.value = fval; el.focus(); } }
   }
@@ -1295,23 +1308,29 @@ button, label, .day { touch-action: manipulation; }
     select(b.dataset.date, { open: true });
   });
   $("grid").addEventListener("dblclick", (e) => { const b = e.target.closest("[data-date]"); if (b && isDesk()) openEditor(null, b.dataset.date); });
-  $("dList").addEventListener("submit", (e) => {
-    const sf = e.target.dataset && e.target.dataset.sform;
+  function submitForm(form) {
+    const sf = form.dataset && form.dataset.sform;
+    const inp = $(sf ? "subInput" : "taskInput");
+    if (!inp) return;
+    const v = inp.value.trim();
+    inp.value = "";
+    if (!v) return;
     if (sf) {
-      e.preventDefault();
-      const v = $("subInput").value.trim(); if (!v) return;
       const t = state.tasks.find((x) => x.id === Number(sf)); if (!t) return;
       (t.subs = t.subs || []).push({ id: Date.now(), title: v, done: false });
-      t.done = false; persist(); renderDetail();
-      const inp = $("subInput"); if (inp) inp.focus();
-      return;
+      t.done = false;
+    } else {
+      state.tasks.push({ id: Date.now(), title: v, date: state.sel, done: false, order: Date.now() });
     }
-    if (e.target.id !== "taskForm") return;
-    e.preventDefault();
-    const v = $("taskInput").value.trim(); if (!v) return;
-    state.tasks.push({ id: Date.now(), title: v, date: state.sel, done: false, order: Date.now() });
     persist(); renderDetail();
-    const inp = $("taskInput"); if (inp) inp.focus();
+    const next = $(sf ? "subInput" : "taskInput"); if (next) { next.value = ""; next.focus(); }
+  }
+  $("dList").addEventListener("submit", (e) => {
+    const form = e.target;
+    if (!(form.dataset && form.dataset.sform) && form.id !== "taskForm") return;
+    e.preventDefault();
+    if (composing || e.isComposing) { submitHeld = form; return; }
+    submitForm(form);
   });
   $("dList").addEventListener("change", (e) => {
     const sc = e.target.dataset.scheck;
@@ -1331,7 +1350,7 @@ button, label, .day { touch-action: manipulation; }
   });
   $("dList").addEventListener("focusout", (e) => {
     if (e.target.id === "subInput" && !e.target.value.trim()) {
-      setTimeout(() => { const a = document.activeElement; if (a && a.closest && a.closest("[data-subadd]")) return; state.subOpen = null; renderDetail(); }, 120);
+      setTimeout(() => { const a = document.activeElement; if (a && (a.id === "subInput" || (a.closest && a.closest("[data-subadd]")))) return; state.subOpen = null; renderDetail(); }, 120);
     }
   });
   $("dList").addEventListener("click", (e) => {
